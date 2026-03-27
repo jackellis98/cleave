@@ -41,9 +41,23 @@ src/pause_detector.py  →  src/segmentor.py  →  data/output/<stem>/
 - Camera should be still during the pause
 - First item in frame is sometimes partially captured if the camera is still panning — known issue, deferred to a future manual correction feature
 
-## Known issues / future work
+## Known issues
 
 - First item occasionally missed or partially captured (camera still panning when pause is detected)
 - `--count` flag is required for reliable results when video has false pauses; auto-selection by pixel std is imperfect on dark backgrounds
 - Background removal uses `rembg` (U2Net) — works well on high-contrast backgrounds; upgrade path is SAM2 for more complex scenes
-- No manual correction UI yet (planned: let user flag bad frames and re-run segmentation on a specific frame)
+
+## Planned: three-tier correction flow
+
+The goal is to handle bad auto-detection gracefully rather than failing silently:
+
+**Tier 1 — Auto** (current)
+Detect pauses → select best frames → run rembg. No user input.
+
+**Tier 2 — Candidate review**
+If the user isn't satisfied with Tier 1 results, present all other detected candidate frames that weren't selected. User approves or rejects each one. Maps onto the existing `--debug` mode as a foundation.
+
+**Tier 3 — Manual scrubbing**
+If candidates don't cover all items, open an interactive UI (web or tkinter) where the user can scrub through the video timeline, pause on any frame, and manually select it for segmentation.
+
+Each tier only activates if the previous one fails — the happy path remains fully automatic.

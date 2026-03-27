@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Planned
+- Three-tier correction flow for handling imperfect auto-detection:
+  - Tier 1 (current): fully automatic pause detection and segmentation
+  - Tier 2: present rejected candidate frames to the user for manual approval
+  - Tier 3: interactive UI (web or tkinter) for manual frame scrubbing when candidates are insufficient
+
 ## [0.1.0] - 2026-03-26
 
 ### Added
