@@ -45,6 +45,11 @@ def parse_args():
         action="store_true",
         help="Save all candidate pause frames as JPEGs for inspection (no rembg).",
     )
+    parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="Tier 2: review auto-detected frames and correct before segmentation.",
+    )
     return parser.parse_args()
 
 
@@ -57,4 +62,5 @@ if __name__ == "__main__":
         min_pause_seconds=args.min_pause,
         count=args.count,
         debug=args.debug,
+        interactive=args.interactive,
     )

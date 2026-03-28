@@ -11,8 +11,116 @@ from pathlib import Path
 
 import cv2
 
-from .pause_detector import detect_pauses
+from .pause_detector import detect_pauses, select_top_n
 from .segmentor import remove_background, save_transparent
+
+
+def _save_review_frames(frames, pauses, prefix, review_dir):
+    """Save a list of frames as numbered JPEGs for user review. Returns paths."""
+    paths = []
+    for i, (frame, pause) in enumerate(zip(frames, pauses), start=1):
+        path = review_dir / f"{prefix}_{i:02d}_frame{pause.representative_frame}.jpg"
+        cv2.imwrite(str(path), frame)
+        paths.append(path)
+    return paths
+
+
+def _parse_indices(raw: str, max_index: int) -> list[int]:
+    """Parse a space/comma-separated string of 1-based indices into a 0-based list."""
+    result = []
+    for token in raw.replace(",", " ").split():
+        try:
+            idx = int(token)
+            if 1 <= idx <= max_index:
+                result.append(idx - 1)
+        except ValueError:
+            pass
+    return result
+
+
+def _interactive_review(
+    video_path: str,
+    output_dir: Path,
+    motion_threshold: float,
+    min_pause_seconds: float,
+    count: int,
+) -> tuple[list, list]:
+    """
+    Tier 2: detect all pauses, show auto-selected frames, let user confirm or correct.
+    Returns (final_pauses, final_frames) to segment.
+    """
+    from .pause_detector import compute_motion_scores, find_pause_segments, extract_frames_at
+    import numpy as np
+
+    print("Analyzing motion...")
+    motion_scores, total_frames, fps = compute_motion_scores(video_path)
+    print(f"  {total_frames} frames at {fps:.1f} fps")
+
+    if motion_threshold is None:
+        scores_arr = np.array(motion_scores)
+        motion_threshold = np.percentile(scores_arr, 30)
+        print(f"  Auto threshold: {motion_threshold:.2f} (30th percentile of motion)")
+
+    min_pause_frames = max(1, int(min_pause_seconds * fps))
+    all_pauses = find_pause_segments(motion_scores, motion_threshold, min_pause_frames)
+    print(f"  Found {len(all_pauses)} pause(s)")
+
+    all_frames = extract_frames_at(video_path, [p.representative_frame for p in all_pauses])
+
+    if not all_pauses:
+        print("No pauses detected.")
+        return [], []
+
+    if count is not None and len(all_pauses) > count:
+        sel_pauses, sel_frames, unsel_pauses, unsel_frames = select_top_n(all_pauses, all_frames, count)
+        print(f"  Auto-selected {count} pause(s) with most clothing content")
+    else:
+        sel_pauses, sel_frames = all_pauses, all_frames
+        unsel_pauses, unsel_frames = [], []
+
+    review_dir = output_dir / "review"
+    if review_dir.exists():
+        for f in review_dir.iterdir():
+            f.unlink()
+    review_dir.mkdir(parents=True, exist_ok=True)
+
+    sel_paths = _save_review_frames(sel_frames, sel_pauses, "selected", review_dir)
+    unsel_paths = _save_review_frames(unsel_frames, unsel_pauses, "candidate", review_dir)
+
+    print("\n--- Auto-detected frames ---")
+    for i, path in enumerate(sel_paths, start=1):
+        print(f"  [{i}] {path}")
+
+    answer = input("\nDid auto-detection work perfectly? [y/n]: ").strip().lower()
+    if answer == "y":
+        return sel_pauses, sel_frames
+
+    raw_good = input(
+        f"Which of the above are correct? Enter indices (e.g. 1 3) or Enter for none: "
+    ).strip()
+    good_indices = _parse_indices(raw_good, len(sel_pauses))
+    final_pauses = [sel_pauses[i] for i in good_indices]
+    final_frames = [sel_frames[i] for i in good_indices]
+
+    if unsel_pauses:
+        print("\n--- Other candidate frames ---")
+        for i, path in enumerate(unsel_paths, start=1):
+            print(f"  [{i}] {path}")
+        raw_add = input(
+            "Which candidates should be added? Enter indices or Enter for none: "
+        ).strip()
+        add_indices = _parse_indices(raw_add, len(unsel_pauses))
+        for i in add_indices:
+            final_pauses.append(unsel_pauses[i])
+            final_frames.append(unsel_frames[i])
+        final_pauses, final_frames = zip(
+            *sorted(zip(final_pauses, final_frames), key=lambda x: x[0].start_frame)
+        ) if final_pauses else ([], [])
+        final_pauses, final_frames = list(final_pauses), list(final_frames)
+    elif not final_pauses:
+        print("No frames selected.")
+
+    return final_pauses, final_frames
 
 
 def run(
@@ -22,6 +130,7 @@ def run(
     min_pause_seconds: float = 0.5,
     count: int = None,
     debug: bool = False,
+    interactive: bool = False,
 ) -> list[str]:
     """
     Run the full pipeline on a video.
@@ -41,16 +150,22 @@ def run(
     # Clear and recreate the output directory on each run
     if output_dir.exists():
         for f in output_dir.iterdir():
-            f.unlink()
+            if f.is_file():
+                f.unlink()
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Step 1: Detect pauses (pass count=None in debug mode to see all candidates)
-    pauses, pause_frames = detect_pauses(
-        video_path,
-        motion_threshold=motion_threshold,
-        min_pause_seconds=min_pause_seconds,
-        count=None if debug else count,
-    )
+    if interactive:
+        pauses, pause_frames = _interactive_review(
+            video_path, output_dir, motion_threshold, min_pause_seconds, count
+        )
+    else:
+        # Step 1: Detect pauses (pass count=None in debug mode to see all candidates)
+        pauses, pause_frames = detect_pauses(
+            video_path,
+            motion_threshold=motion_threshold,
+            min_pause_seconds=min_pause_seconds,
+            count=None if debug else count,
+        )
 
     if not pauses:
         print("No pauses detected. Try lowering motion_threshold.")

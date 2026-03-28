@@ -124,6 +124,37 @@ def extract_frames_at(video_path: str, frame_indices: List[int]) -> List[np.ndar
     return [frames[i] for i in frame_indices if i in frames]
 
 
+def select_top_n(
+    pauses: List[PauseSegment],
+    frames: List[np.ndarray],
+    count: int,
+) -> Tuple[List[PauseSegment], List[np.ndarray], List[PauseSegment], List[np.ndarray]]:
+    """
+    From all detected pauses, select the N with the most visual content.
+
+    Returns:
+        (selected_pauses, selected_frames, unselected_pauses, unselected_frames)
+        All lists maintain original time order within their group.
+    """
+    scored = sorted(
+        enumerate(zip(pauses, frames)),
+        key=lambda x: content_score(x[1][1]),
+        reverse=True,
+    )
+    selected_indices = set(i for i, _ in scored[:count])
+    selected = sorted(
+        [(p, f) for i, (p, f) in enumerate(zip(pauses, frames)) if i in selected_indices],
+        key=lambda x: x[0].start_frame,
+    )
+    unselected = sorted(
+        [(p, f) for i, (p, f) in enumerate(zip(pauses, frames)) if i not in selected_indices],
+        key=lambda x: x[0].start_frame,
+    )
+    sel_pauses, sel_frames = zip(*selected) if selected else ([], [])
+    unsel_pauses, unsel_frames = zip(*unselected) if unselected else ([], [])
+    return list(sel_pauses), list(sel_frames), list(unsel_pauses), list(unsel_frames)
+
+
 def detect_pauses(
     video_path: str,
     motion_threshold: float = None,
@@ -140,7 +171,7 @@ def detect_pauses(
                           If None, auto-calibrated from the video's motion distribution.
         min_pause_seconds: Minimum duration to count as a pause.
         count: Expected number of clothing items. If provided, selects the N
-               longest pauses (most deliberate) and returns them in time order.
+               pauses with the most visual content and returns them in time order.
 
     Returns:
         (pauses, frames) — pauses sorted by time, one frame per pause.
@@ -159,19 +190,12 @@ def detect_pauses(
     pauses = find_pause_segments(motion_scores, motion_threshold, min_pause_frames)
     print(f"  Found {len(pauses)} pause(s)")
 
-    # If count is specified, keep only the N pauses with the most visual content
-    if count is not None and len(pauses) > count:
-        rep_indices = [p.representative_frame for p in pauses]
-        candidate_frames = extract_frames_at(video_path, rep_indices)
-        scored = sorted(
-            zip(pauses, candidate_frames),
-            key=lambda x: content_score(x[1]),
-            reverse=True,
-        )
-        pauses = sorted([p for p, _ in scored[:count]], key=lambda p: p.start_frame)
-        print(f"  Keeping {count} pause(s) with most clothing content")
-
     rep_indices = [p.representative_frame for p in pauses]
     frames = extract_frames_at(video_path, rep_indices)
+
+    if count is not None and len(pauses) > count:
+        selected_pauses, selected_frames, _, _ = select_top_n(pauses, frames, count)
+        print(f"  Keeping {count} pause(s) with most clothing content")
+        return selected_pauses, selected_frames
 
     return pauses, frames
