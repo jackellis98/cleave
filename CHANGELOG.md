@@ -1,12 +1,9 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0] - 2026-03-28
 
-### Planned
-- Three-tier correction flow for handling imperfect auto-detection:
-  - Tier 1 (current): fully automatic pause detection and segmentation
-  - Tier 2: present rejected candidate frames to the user for manual approval
-  - Tier 3: interactive UI (web or tkinter) for manual frame scrubbing when candidates are insufficient
+### Added
+- `--interactive` flag (Tier 2 correction flow): after auto-detection, saves candidate frames as JPEGs to `data/output/<stem>/review/`, prompts whether results are correct, and if not lets you specify which auto-selected frames to keep and which unselected candidates to add — then runs rembg on the final confirmed set
 
 ## [0.1.0] - 2026-03-26
 
