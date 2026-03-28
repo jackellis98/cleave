@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.0] - 2026-03-28
+
+### Added
+- Tier 3 manual timestamp entry (within `--interactive`): if candidates still don't cover all items, prompts for timestamps (e.g. `0:42` or `83.5`), extracts and saves a preview JPEG, and adds confirmed frames to the segmentation queue
+
 ## [0.2.0] - 2026-03-28
 
 ### Added

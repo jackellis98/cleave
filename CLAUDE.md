@@ -17,9 +17,10 @@ python main.py --video data/raw/<file>.MOV --count <N>
 
 ```bash
 python main.py --video data/raw/clothes_test_02.MOV --count 6
-python main.py --video data/raw/clothes_test_02.MOV --count 6 --debug   # inspect candidate frames
+python main.py --video data/raw/clothes_test_02.MOV --count 6 --interactive   # Tier 2+3 correction flow
+python main.py --video data/raw/clothes_test_02.MOV --count 6 --debug         # inspect candidate frames
 python main.py --video data/raw/clothes_test_02.MOV --count 6 --min-pause 1.5
-python main.py --video data/raw/clothes_test_02.MOV --threshold 8.0     # manual motion threshold
+python main.py --video data/raw/clothes_test_02.MOV --threshold 8.0           # manual motion threshold
 ```
 
 Output is saved to `data/output/<video_stem>/` and cleared on each run.
@@ -47,17 +48,27 @@ src/pause_detector.py  →  src/segmentor.py  →  data/output/<stem>/
 - `--count` flag is required for reliable results when video has false pauses; auto-selection by pixel std is imperfect on dark backgrounds
 - Background removal uses `rembg` (U2Net) — works well on high-contrast backgrounds; upgrade path is SAM2 for more complex scenes
 
-## Planned: three-tier correction flow
+## Correction flow (--interactive)
 
-The goal is to handle bad auto-detection gracefully rather than failing silently:
+Activated with `--interactive`. Each tier only triggers if the previous one wasn't sufficient.
 
-**Tier 1 — Auto** (current)
+**Tier 1 — Auto**
 Detect pauses → select best frames → run rembg. No user input.
 
-**Tier 2 — Candidate review**
-If the user isn't satisfied with Tier 1 results, present all other detected candidate frames that weren't selected. User approves or rejects each one. Maps onto the existing `--debug` mode as a foundation.
+**Tier 2 — Candidate review** (built)
+Saves auto-selected frames as JPEGs to `data/output/<stem>/review/`. User confirms whether detection was correct; if not, selects which auto-picks to keep and which rejected candidates to add.
 
-**Tier 3 — Manual scrubbing**
-If candidates don't cover all items, open an interactive UI (web or tkinter) where the user can scrub through the video timeline, pause on any frame, and manually select it for segmentation.
+**Tier 3 — Manual timestamp entry** (built)
+If candidates still don't cover all items, prompts for timestamps (e.g. `0:42`). Extracts and previews that frame as a JPEG; user confirms before it's added to the segmentation queue.
 
-Each tier only activates if the previous one fails — the happy path remains fully automatic.
+**Tier 4 — Planned**
+Interactive UI (web or tkinter) for scrubbing the video timeline visually, for cases where the user doesn't know the timestamp of a missed item.
+
+## Planned: background removal correction
+
+After segmentation, prompt the user whether the transparent background looks correct. If not, allow interactive mask editing. Two options under consideration — need to choose one:
+
+- **Option A — Web UI (Flask + canvas):** serve a local page with the PNG on an HTML canvas; eraser and paint brush to fix the mask, save button. Likely shares infrastructure with the Tier 4 video scrubber.
+- **Option B — Tkinter canvas:** same concept as a native desktop window. More native-feeling but lower-level primitives mean more code for the same result.
+
+Option A is likely the better fit given the Tier 4 video scrubber will probably also be web-based.

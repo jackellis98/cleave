@@ -38,6 +38,7 @@ Output PNGs are saved to `data/output/<video_name>/`. Re-running clears and repo
 |---|---|
 | `--video` | Path to the input video (required) |
 | `--count` | Number of clothing items in the video — improves selection accuracy |
+| `--interactive` | Review auto-detected frames before segmentation, and manually add missed items by timestamp |
 | `--min-pause` | Minimum pause duration in seconds (default: 0.5) |
 | `--threshold` | Manual motion threshold override (default: auto-calibrated) |
 | `--debug` | Save all candidate frames as JPEGs for inspection, without running background removal |
@@ -46,6 +47,7 @@ Output PNGs are saved to `data/output/<video_name>/`. Re-running clears and repo
 
 ```bash
 python main.py --video data/raw/clothes_test_02.MOV --count 6
+python main.py --video data/raw/clothes_test_02.MOV --count 6 --interactive
 python main.py --video data/raw/clothes_test_02.MOV --debug
 ```
 

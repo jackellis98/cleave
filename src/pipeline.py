@@ -25,6 +25,31 @@ def _save_review_frames(frames, pauses, prefix, review_dir):
     return paths
 
 
+def _parse_timestamp(ts: str) -> float | None:
+    """Parse '1:23', '0:45.5', or '83.5' into seconds. Returns None on bad input."""
+    ts = ts.strip()
+    try:
+        if ":" in ts:
+            parts = ts.split(":")
+            if len(parts) == 2:
+                return int(parts[0]) * 60 + float(parts[1])
+            if len(parts) == 3:
+                return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+            return None
+        return float(ts)
+    except ValueError:
+        return None
+
+
+def _extract_frame_at_time(video_path: str, seconds: float) -> "np.ndarray | None":
+    """Seek to a timestamp and return a single BGR frame, or None if out of range."""
+    cap = cv2.VideoCapture(video_path)
+    cap.set(cv2.CAP_PROP_POS_MSEC, seconds * 1000)
+    ret, frame = cap.read()
+    cap.release()
+    return frame if ret else None
+
+
 def _parse_indices(raw: str, max_index: int) -> list[int]:
     """Parse a space/comma-separated string of 1-based indices into a 0-based list."""
     result = []
@@ -119,6 +144,42 @@ def _interactive_review(
         final_pauses, final_frames = list(final_pauses), list(final_frames)
     elif not final_pauses:
         print("No frames selected.")
+
+    # Tier 3: manual timestamp entry for anything still missing
+    answer = input("\nAre there still missing items? [y/n]: ").strip().lower()
+    if answer == "y":
+        duration = len(motion_scores) / fps
+        print(f"\nVideo duration: {int(duration // 60)}:{duration % 60:04.1f}")
+        print("Enter a timestamp for each missing item (e.g. 0:42 or 83.5). Press Enter with no input to finish.\n")
+        n = 1
+        while True:
+            ts_raw = input(f"  Timestamp {n}: ").strip()
+            if not ts_raw:
+                break
+            seconds = _parse_timestamp(ts_raw)
+            if seconds is None:
+                print("  Bad format — use 1:23 or 83.5")
+                continue
+            frame = _extract_frame_at_time(video_path, seconds)
+            if frame is None:
+                print("  Could not extract frame at that time.")
+                continue
+            safe_ts = ts_raw.replace(":", "m").replace(".", "s")
+            path = review_dir / f"manual_{n:02d}_{safe_ts}.jpg"
+            cv2.imwrite(str(path), frame)
+            print(f"  Saved: {path}")
+            confirm = input("  Add this frame? [y/n]: ").strip().lower()
+            if confirm == "y":
+                frame_idx = int(seconds * fps)
+                from .pause_detector import PauseSegment
+                final_pauses.append(PauseSegment(frame_idx, frame_idx, frame_idx))
+                final_frames.append(frame)
+                n += 1
+        if final_pauses:
+            final_pauses, final_frames = zip(
+                *sorted(zip(final_pauses, final_frames), key=lambda x: x[0].start_frame)
+            )
+            final_pauses, final_frames = list(final_pauses), list(final_frames)
 
     return final_pauses, final_frames
 
