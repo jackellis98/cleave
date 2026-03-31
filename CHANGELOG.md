@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.0] - 2026-03-30
+
+### Added
+- Streamlit app (`app.py`): browser-based UI that replaces the `--interactive` CLI flow; walks through Tier 1 auto-detection, Tier 2 frame review with image grid and checkboxes, Tier 3 timestamp entry with frame preview, background removal with progress bar, and a results page with per-item download buttons
+- `streamlit` added to `requirements.txt`
+
 ## [0.3.0] - 2026-03-28
 
 ### Added

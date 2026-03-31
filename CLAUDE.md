@@ -15,6 +15,12 @@ python main.py --video data/raw/<file>.MOV --count <N>
 
 ## Usage
 
+**Streamlit app (preferred):**
+```bash
+streamlit run app.py
+```
+
+**CLI:**
 ```bash
 python main.py --video data/raw/clothes_test_02.MOV --count 6
 python main.py --video data/raw/clothes_test_02.MOV --count 6 --interactive   # Tier 2+3 correction flow
@@ -48,9 +54,9 @@ src/pause_detector.py  →  src/segmentor.py  →  data/output/<stem>/
 - `--count` flag is required for reliable results when video has false pauses; auto-selection by pixel std is imperfect on dark backgrounds
 - Background removal uses `rembg` (U2Net) — works well on high-contrast backgrounds; upgrade path is SAM2 for more complex scenes
 
-## Correction flow (--interactive)
+## Correction flow
 
-Activated with `--interactive`. Each tier only triggers if the previous one wasn't sufficient.
+The Streamlit app (`app.py`) is the primary interface and walks through all tiers. The CLI `--interactive` flag covers the same flow in the terminal. Each tier only triggers if the previous one wasn't sufficient.
 
 **Tier 1 — Auto**
 Detect pauses → select best frames → run rembg. No user input.
