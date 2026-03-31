@@ -4,12 +4,11 @@ Streamlit UI for the closet video segmentor.
 Walks through the three-tier correction flow:
   Tier 1 — auto pause detection
   Tier 2 — review and correct detected frames
-  Tier 3 — add missed items by timestamp
+  Tier 3 — add missed items by scrubbing the video
 """
 
 from pathlib import Path
 
-import cv2
 import numpy as np
 import streamlit as st
 from PIL import Image
@@ -21,7 +20,7 @@ from src.pause_detector import (
     find_pause_segments,
     select_top_n,
 )
-from src.pipeline import _extract_frame_at_time, _parse_timestamp
+from src.pipeline import _extract_frame_at_time
 from src.segmentor import remove_background, save_transparent
 
 RAW_DIR = Path("data/raw")
@@ -30,7 +29,9 @@ RAW_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def _bgr_to_pil(frame: np.ndarray) -> Image.Image:
+def _bgr_to_pil(frame):
+    from PIL import Image
+    import numpy as np
     return Image.fromarray(frame[:, :, ::-1])
 
 
@@ -56,10 +57,6 @@ def _init_state():
 
 
 def _frame_grid(frames, pauses, key_prefix, default_checked=True):
-    """
-    Display frames in a 3-column grid with checkboxes.
-    Returns list of 0-based indices the user has ticked.
-    """
     selected = []
     cols_per_row = 3
     for row_start in range(0, len(frames), cols_per_row):
@@ -74,7 +71,6 @@ def _frame_grid(frames, pauses, key_prefix, default_checked=True):
 
 
 def _collect_final(sel_indices, add_indices):
-    """Build sorted final_pauses / final_frames from user checkbox selections."""
     pauses = [st.session_state.sel_pauses[i] for i in sel_indices]
     frames = [st.session_state.sel_frames[i] for i in sel_indices]
     for i in add_indices:
@@ -162,43 +158,38 @@ elif st.session_state.step == "tier2_review":
                 st.rerun()
 
     with col2:
-        if st.button("Add missing items by timestamp"):
+        if st.button("Add missing items"):
             fp, ff = _collect_final(sel_indices, add_indices)
             st.session_state.final_pauses = fp
             st.session_state.final_frames = ff
             st.session_state.step = "tier3_timestamps"
             st.rerun()
 
-# ── Step 3: Tier 3 timestamps ─────────────────────────────────────────────────
+# ── Step 3: Tier 3 — scrub to frame ──────────────────────────────────────────
 
 elif st.session_state.step == "tier3_timestamps":
-    st.header("Add missing items by timestamp")
+    st.header("Add missing items")
+    st.write("Play the video, pause on the frame you want, then match the slider to that time and click **Preview frame**.")
 
     st.video(st.session_state.video_path)
 
     duration = len(st.session_state.motion_scores) / st.session_state.fps
-    st.caption(f"Video duration: {int(duration // 60)}:{duration % 60:04.1f}")
 
-    if st.session_state.final_frames:
-        st.subheader(f"Confirmed so far — {len(st.session_state.final_frames)} item(s)")
-        cols = st.columns(min(len(st.session_state.final_frames), 4))
-        for i, frame in enumerate(st.session_state.final_frames):
-            with cols[i % 4]:
-                st.image(_bgr_to_pil(frame), use_container_width=True)
+    scrub_time = st.slider(
+        "Scrub to time",
+        min_value=0.0,
+        max_value=float(duration),
+        value=0.0,
+        step=0.1,
+        format="%.1fs",
+    )
 
-    st.divider()
-
-    ts_input = st.text_input("Timestamp (e.g. 0:42 or 83.5)")
-    if st.button("Extract frame") and ts_input:
-        seconds = _parse_timestamp(ts_input)
-        if seconds is None:
-            st.error("Bad format — use 1:23 or 83.5")
+    if st.button("Preview frame"):
+        frame = _extract_frame_at_time(st.session_state.video_path, scrub_time)
+        if frame is None:
+            st.error("Could not extract frame at that time.")
         else:
-            frame = _extract_frame_at_time(st.session_state.video_path, seconds)
-            if frame is None:
-                st.error("Could not extract frame at that timestamp.")
-            else:
-                st.session_state.pending_ts_frame = (seconds, frame)
+            st.session_state.pending_ts_frame = (scrub_time, frame)
 
     if st.session_state.pending_ts_frame is not None:
         seconds, frame = st.session_state.pending_ts_frame
@@ -215,6 +206,14 @@ elif st.session_state.step == "tier3_timestamps":
             if st.button("Discard"):
                 st.session_state.pending_ts_frame = None
                 st.rerun()
+
+    if st.session_state.final_frames:
+        st.divider()
+        st.subheader(f"Confirmed so far — {len(st.session_state.final_frames)} item(s)")
+        cols = st.columns(min(len(st.session_state.final_frames), 4))
+        for i, frame in enumerate(st.session_state.final_frames):
+            with cols[i % 4]:
+                st.image(_bgr_to_pil(frame), use_container_width=True)
 
     st.divider()
     if st.button("Done — proceed to segmentation", type="primary"):
@@ -276,7 +275,7 @@ elif st.session_state.step == "results":
                 st.image(img, use_container_width=True)
                 with open(paths[idx], "rb") as f:
                     st.download_button(
-                        f"Download",
+                        "Download",
                         f,
                         file_name=Path(paths[idx]).name,
                         mime="image/png",

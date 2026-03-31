@@ -4,6 +4,7 @@ venv/
 # Output and data files
 data/raw/
 data/output/
+static/
 
 # Python
 __pycache__/

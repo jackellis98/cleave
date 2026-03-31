@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.6.0] - 2026-03-30
+
+### Changed
+- Tier 3 frame selection now uses a time slider + "Preview frame" button instead of typing a timestamp: play the video, pause on the target frame, drag the slider to match, click preview, then add or discard
+
 ## [0.5.0] - 2026-03-30
 
 ### Added
