@@ -144,6 +144,9 @@ elif st.session_state.step == "tier2_review":
         st.subheader(f"Other candidates — {len(st.session_state.unsel_frames)} frame(s)")
         add_indices = _frame_grid(st.session_state.unsel_frames, st.session_state.unsel_pauses, "unsel", default_checked=False)
 
+    with st.expander("Watch video"):
+        st.video(st.session_state.video_path)
+
     st.divider()
     col1, col2 = st.columns(2)
 
@@ -170,6 +173,8 @@ elif st.session_state.step == "tier2_review":
 
 elif st.session_state.step == "tier3_timestamps":
     st.header("Add missing items by timestamp")
+
+    st.video(st.session_state.video_path)
 
     duration = len(st.session_state.motion_scores) / st.session_state.fps
     st.caption(f"Video duration: {int(duration // 60)}:{duration % 60:04.1f}")

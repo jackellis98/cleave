@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.0] - 2026-03-30
+
+### Added
+- Video player embedded in Tier 3 timestamp step so the user can scrub to find missed items without leaving the app
+- Video player available as a collapsible expander in Tier 2 review step for reference
+
 ## [0.4.0] - 2026-03-30
 
 ### Added
