@@ -414,6 +414,8 @@ elif st.session_state.step == "fix":
             st.image(result_pil, use_container_width=True)
 
     st.divider()
+    smooth_px = st.slider("Edge smoothing", min_value=0, max_value=20, value=3,
+                          help="Gaussian blur radius applied to mask edges. Higher = softer edges.")
     col1, col2 = st.columns(2)
 
     with col1:
@@ -435,7 +437,7 @@ elif st.session_state.step == "fix":
                     )
                     new_mask_small = np.where(drawn, stroke_value, existing_small).astype(np.uint8)
                     new_mask = np.array(
-                        Image.fromarray(new_mask_small).resize((orig_w, orig_h), Image.NEAREST)
+                        Image.fromarray(new_mask_small).resize((orig_w, orig_h), Image.BILINEAR)
                     )
                 else:
                     new_mask_small = _mask_from_trace(d, canvas_w, canvas_h)
@@ -443,8 +445,11 @@ elif st.session_state.step == "fix":
                         st.error("Outline too small or not closed — draw a closed outline around the item.")
                         st.stop()
                     new_mask = np.array(
-                        Image.fromarray(new_mask_small).resize((orig_w, orig_h), Image.NEAREST)
+                        Image.fromarray(new_mask_small).resize((orig_w, orig_h), Image.BILINEAR)
                     )
+
+                if smooth_px > 0:
+                    new_mask = cv2.GaussianBlur(new_mask, (0, 0), smooth_px)
 
                 rgb = np.array(_bgr_to_pil(original_frame))
                 rgba = np.dstack([rgb, new_mask])
