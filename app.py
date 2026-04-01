@@ -421,7 +421,16 @@ elif st.session_state.step == "fix":
                 st.error("No drawing detected — draw on the canvas first.")
             else:
                 if mode == "Brush":
-                    new_mask_small = d[:, :, 0]
+                    # image_data only contains painted strokes — undrawn pixels
+                    # have alpha=0. Composite strokes onto the existing mask so
+                    # unpainted areas keep their current value.
+                    drawn = d[:, :, 3] > 0        # True where user painted
+                    stroke_value = d[:, :, 0]      # 255=white brush, 0=black brush
+                    existing_alpha = np.array(result_pil)[:, :, 3]
+                    existing_small = np.array(
+                        Image.fromarray(existing_alpha).resize((canvas_w, canvas_h), Image.NEAREST)
+                    )
+                    new_mask_small = np.where(drawn, stroke_value, existing_small).astype(np.uint8)
                     new_mask = np.array(
                         Image.fromarray(new_mask_small).resize((orig_w, orig_h), Image.NEAREST)
                     )
