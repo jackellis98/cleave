@@ -354,10 +354,13 @@ elif st.session_state.step == "fix":
                     captions=["Paint to fix the existing mask", "Draw a polygon outline around the object"])
 
     if mode == "Brush":
-        # Show current alpha as B&W mask image — white=keep, black=remove
+        # Background: original image where kept (alpha>0), darkened original where removed.
         alpha = np.array(result_pil)[:, :, 3]
-        mask_rgb = np.stack([alpha, alpha, alpha], axis=2).astype(np.uint8)
-        bg_image = Image.fromarray(mask_rgb).resize((canvas_w, canvas_h))
+        orig_rgb = np.array(_bgr_to_pil(original_frame))
+        keep = (alpha > 127)[:, :, np.newaxis]
+        tinted = (orig_rgb * 0.2).astype(np.uint8)
+        bg_array = np.where(keep, orig_rgb, tinted).astype(np.uint8)
+        bg_image = Image.fromarray(bg_array).resize((canvas_w, canvas_h))
 
         col1, col2 = st.columns([3, 2])
         with col1:
