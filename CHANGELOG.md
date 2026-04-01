@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.0] - 2026-03-31
+
+### Fixed
+- Trace mode in the Fix step now correctly applies the mask. Root cause: `streamlit-drawable-canvas` commits polygon objects to Fabric.js AFTER the `dblclick` event fires, so both `image_data` and `json_data` are always empty from Python's side. Fix: switched Trace mode from `drawing_mode="polygon"` to `drawing_mode="freedraw"` (which correctly reports `image_data` on every mouse-up stroke). The drawn outline is processed with a flood-fill from the image corners to find the exterior, and the interior becomes the kept mask region. Small gaps in the freehand trace are closed with a morphological dilation before filling.
+
 ## [0.6.0] - 2026-03-30
 
 ### Changed
