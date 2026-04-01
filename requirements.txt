@@ -3,3 +3,4 @@ numpy
 rembg
 Pillow
 streamlit
+streamlit-drawable-canvas

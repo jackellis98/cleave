@@ -9,9 +9,24 @@ Walks through the three-tier correction flow:
 
 from pathlib import Path
 
+import cv2
 import numpy as np
 import streamlit as st
 from PIL import Image
+# streamlit-drawable-canvas uses a private API that changed in Streamlit 1.27+.
+# The old signature passed width as an int; the new one expects a layout_config object.
+import types as _types
+import streamlit.elements.image as _st_image_module
+if not hasattr(_st_image_module, "image_to_url"):
+    from streamlit.elements.lib.image_utils import image_to_url as _new_image_to_url
+
+    def _compat_image_to_url(image, width, clamp=False, channels="RGB", output_format="auto", image_id=""):
+        layout_config = _types.SimpleNamespace(width=width) if isinstance(width, int) else width
+        return _new_image_to_url(image, layout_config, clamp, channels, output_format, image_id)
+
+    _st_image_module.image_to_url = _compat_image_to_url
+
+from streamlit_drawable_canvas import st_canvas
 
 from src.pause_detector import (
     PauseSegment,
@@ -35,6 +50,31 @@ def _bgr_to_pil(frame):
     return Image.fromarray(frame[:, :, ::-1])
 
 
+def _mask_from_trace(image_data, canvas_w, canvas_h):
+    """Fill the interior of a freehand magenta trace in image_data.
+
+    Extracts magenta stroke pixels, then flood-fills from the image corners
+    (exterior) to find everything outside the closed outline. Interior = what
+    the flood fill couldn't reach.
+    """
+    r, g, b = image_data[:, :, 0], image_data[:, :, 1], image_data[:, :, 2]
+    stroke = ((r > 200) & (g < 50) & (b > 200)).astype(np.uint8) * 255
+
+    # Dilate slightly to close small gaps in the freehand trace
+    kernel = np.ones((5, 5), np.uint8)
+    stroke = cv2.dilate(stroke, kernel, iterations=1)
+
+    # Flood-fill from top-left corner (exterior) with 255
+    filled = stroke.copy()
+    cv2.floodFill(filled, np.zeros((canvas_h + 2, canvas_w + 2), np.uint8), (0, 0), 255)
+
+    # Interior = pixels the exterior fill couldn't reach (still 0)
+    interior = np.where(filled == 0, 255, 0).astype(np.uint8)
+
+    # Include stroke pixels so the outline itself is part of the mask
+    return np.maximum(interior, stroke)
+
+
 def _init_state():
     defaults = {
         "step": "upload",
@@ -50,6 +90,7 @@ def _init_state():
         "final_frames": [],
         "pending_ts_frame": None,
         "output_paths": [],
+        "fixing_idx": None,
     }
     for k, v in defaults.items():
         if k not in st.session_state:
@@ -271,18 +312,156 @@ elif st.session_state.step == "results":
         cols = st.columns(cols_per_row)
         for offset, idx in enumerate(range(row_start, min(row_start + cols_per_row, len(paths)))):
             with cols[offset]:
-                img = Image.open(paths[idx])
-                st.image(img, use_container_width=True)
-                with open(paths[idx], "rb") as f:
-                    st.download_button(
-                        "Download",
-                        f,
-                        file_name=Path(paths[idx]).name,
-                        mime="image/png",
-                        key=f"dl_{idx}",
-                    )
+                st.image(Image.open(paths[idx]), use_container_width=True)
+                btn_col1, btn_col2 = st.columns(2)
+                with btn_col1:
+                    with open(paths[idx], "rb") as f:
+                        st.download_button(
+                            "Download",
+                            f,
+                            file_name=Path(paths[idx]).name,
+                            mime="image/png",
+                            key=f"dl_{idx}",
+                        )
+                with btn_col2:
+                    if st.button("Fix", key=f"fix_{idx}"):
+                        st.session_state.fixing_idx = idx
+                        st.session_state.step = "fix"
+                        st.rerun()
 
     if st.button("Start over"):
         for k in list(st.session_state.keys()):
             del st.session_state[k]
         st.rerun()
+
+# ── Step 6: Fix background removal ───────────────────────────────────────────
+
+elif st.session_state.step == "fix":
+    idx = st.session_state.fixing_idx
+    output_path = st.session_state.output_paths[idx]
+    original_frame = st.session_state.final_frames[idx]  # BGR numpy
+
+    result_pil = Image.open(output_path).convert("RGBA")
+    orig_w, orig_h = result_pil.size
+
+    # Scale canvas to max 520px tall
+    scale = min(1.0, 520 / orig_h)
+    canvas_w = int(orig_w * scale)
+    canvas_h = int(orig_h * scale)
+
+    st.header("Fix background removal")
+    mode = st.radio("Mode", ["Brush", "Trace"], horizontal=True,
+                    captions=["Paint to fix the existing mask", "Draw a polygon outline around the object"])
+
+    if mode == "Brush":
+        # Background: original image where kept (alpha>0), darkened original where removed.
+        alpha = np.array(result_pil)[:, :, 3]
+        orig_rgb = np.array(_bgr_to_pil(original_frame))
+        keep = (alpha > 127)[:, :, np.newaxis]
+        tinted = (orig_rgb * 0.2).astype(np.uint8)
+        bg_array = np.where(keep, orig_rgb, tinted).astype(np.uint8)
+        bg_image = Image.fromarray(bg_array).resize((canvas_w, canvas_h))
+
+        col1, col2 = st.columns([3, 2])
+        with col1:
+            brush = st.radio("Brush", ["⬜ White — keep / restore", "⬛ Black — erase / remove"], horizontal=True)
+            stroke = "#ffffff" if "White" in brush else "#000000"
+            brush_size = st.slider("Size", 1, 80, 20)
+            canvas_result = st_canvas(
+                fill_color=stroke,
+                stroke_width=brush_size,
+                stroke_color=stroke,
+                background_image=bg_image,
+                drawing_mode="freedraw",
+                height=canvas_h,
+                width=canvas_w,
+                key=f"canvas_brush_{idx}",
+            )
+            _ck = f"canvas_data_brush_{idx}"
+            if canvas_result.image_data is not None and canvas_result.image_data.max() > 0:
+                st.session_state[_ck] = canvas_result.image_data
+        with col2:
+            st.caption("Original frame")
+            st.image(_bgr_to_pil(original_frame), use_container_width=True)
+
+    else:
+        # Trace mode: freehand outline drawn over the original frame.
+        # Uses freedraw (not polygon) because the polygon mode in
+        # streamlit-drawable-canvas commits the polygon to Fabric.js AFTER
+        # the dblclick event fires, so image_data and json_data are always
+        # empty from Python's perspective. Freedraw reports image_data
+        # correctly on every mouse-up stroke.
+        bg_image = _bgr_to_pil(original_frame).resize((canvas_w, canvas_h))
+
+        _ck = f"canvas_data_poly_{idx}"
+        col1, col2 = st.columns([3, 2])
+        with col1:
+            st.caption("Draw a closed outline around the item. The interior of your trace becomes the kept region.")
+            canvas_result = st_canvas(
+                fill_color="rgba(0, 0, 0, 0)",
+                stroke_width=4,
+                stroke_color="#ff00ff",
+                background_image=bg_image,
+                drawing_mode="freedraw",
+                height=canvas_h,
+                width=canvas_w,
+                key=f"canvas_poly_{idx}",
+            )
+            if canvas_result.image_data is not None and canvas_result.image_data.max() > 0:
+                st.session_state[_ck] = canvas_result.image_data
+        with col2:
+            st.caption("Current result")
+            st.image(result_pil, use_container_width=True)
+
+    st.divider()
+    smooth_px = st.slider("Edge smoothing", min_value=0, max_value=20, value=3,
+                          help="Gaussian blur radius applied to mask edges. Higher = softer edges.")
+    col1, col2 = st.columns(2)
+
+    with col1:
+        if st.button("Apply changes", type="primary"):
+            _ck = f"canvas_data_{'brush' if mode == 'Brush' else 'poly'}_{idx}"
+            d = st.session_state.get(_ck)
+            if d is None:
+                st.error("No drawing detected — draw on the canvas first.")
+            else:
+                if mode == "Brush":
+                    # image_data only contains painted strokes — undrawn pixels
+                    # have alpha=0. Composite strokes onto the existing mask so
+                    # unpainted areas keep their current value.
+                    drawn = d[:, :, 3] > 0        # True where user painted
+                    stroke_value = d[:, :, 0]      # 255=white brush, 0=black brush
+                    existing_alpha = np.array(result_pil)[:, :, 3]
+                    existing_small = np.array(
+                        Image.fromarray(existing_alpha).resize((canvas_w, canvas_h), Image.NEAREST)
+                    )
+                    new_mask_small = np.where(drawn, stroke_value, existing_small).astype(np.uint8)
+                    new_mask = np.array(
+                        Image.fromarray(new_mask_small).resize((orig_w, orig_h), Image.BILINEAR)
+                    )
+                else:
+                    new_mask_small = _mask_from_trace(d, canvas_w, canvas_h)
+                    if new_mask_small.max() == 0:
+                        st.error("Outline too small or not closed — draw a closed outline around the item.")
+                        st.stop()
+                    new_mask = np.array(
+                        Image.fromarray(new_mask_small).resize((orig_w, orig_h), Image.BILINEAR)
+                    )
+
+                if smooth_px > 0:
+                    new_mask = cv2.GaussianBlur(new_mask, (0, 0), smooth_px)
+
+                rgb = np.array(_bgr_to_pil(original_frame))
+                rgba = np.dstack([rgb, new_mask])
+                Image.fromarray(rgba.astype(np.uint8)).save(output_path)
+
+                st.session_state.pop(_ck, None)
+                st.session_state.fixing_idx = None
+                st.session_state.step = "results"
+                st.rerun()
+
+    with col2:
+        if st.button("Cancel"):
+            st.session_state.fixing_idx = None
+            st.session_state.step = "results"
+            st.rerun()
