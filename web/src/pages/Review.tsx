@@ -27,6 +27,7 @@ export default function Review() {
   const [capturing, setCapturing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [videoPortrait, setVideoPortrait] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const portrait = isPortrait([...result.selected, ...result.candidates]);
@@ -66,7 +67,7 @@ export default function Review() {
         Array.from(candidates),
         Array.from(manualKept)
       );
-      navigate("/frames", { state: { sessionId, frameCount: data.frame_count } });
+      navigate("/frames", { state: { sessionId, frameCount: data.frame_count, portrait } });
     } catch (err: any) {
       const detail = err.response?.data?.detail;
       setError(typeof detail === "string" ? detail : "Something went wrong.");
@@ -124,7 +125,11 @@ export default function Review() {
             ref={videoRef}
             src={videoUrl(sessionId)}
             controls
-            className="scrubber-video"
+            className={`scrubber-video${videoPortrait ? " portrait" : ""}`}
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget;
+              setVideoPortrait(v.videoHeight > v.videoWidth);
+            }}
           />
           <button
             className="btn-capture"
@@ -176,6 +181,9 @@ export default function Review() {
             Missing items
           </button>
         )}
+        <button className="btn-secondary" onClick={() => navigate("/")}>
+          Start over
+        </button>
       </div>
     </div>
   );

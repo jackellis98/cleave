@@ -37,6 +37,7 @@ h2 {
   font-size: 1.75rem;
   font-weight: 700;
   letter-spacing: -0.02em;
+  color: #2d6a2d;
 }
 
 h3 {
@@ -95,6 +96,25 @@ h3 {
   font-size: 1rem;
   background: #fff;
   width: 100px;
+}
+
+/* ── Cleaver loading animation ── */
+
+@keyframes chop {
+  0%, 100% { transform: rotate(-14deg); }
+  50%       { transform: rotate(14deg); }
+}
+
+.detect-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.cleaver-anim svg {
+  transform-origin: 16% 28%;
+  animation: chop 0.65s ease-in-out infinite;
+  display: block;
 }
 
 /* ── Buttons ── */
@@ -210,17 +230,11 @@ h3 {
 .frame-dl-preview {
   border-radius: 10px;
   overflow: hidden;
-  background: #111;
-  aspect-ratio: 3 / 4;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .frame-dl-preview img {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
+  width: 100%;
+  display: block;
 }
 
 .frames-actions {
@@ -259,6 +273,18 @@ h3 {
   object-fit: contain;
 }
 
+.result-card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.result-card-actions .btn-secondary {
+  width: 100%;
+  padding: 7px 12px;
+  font-size: 0.85rem;
+}
+
 /* ── Scrubber ── */
 
 .scrubber {
@@ -270,9 +296,15 @@ h3 {
 
 .scrubber-video {
   width: 100%;
-  max-height: 420px;
+  max-height: 480px;
   border-radius: 10px;
   background: #000;
+}
+
+.scrubber-video.portrait {
+  width: auto;
+  max-width: 320px;
+  max-height: 560px;
 }
 
 .btn-capture {
@@ -334,6 +366,38 @@ h3 {
 
 .fix-slider input[type="range"] {
   width: 140px;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 2px;
+  background: #f7d4a8;
+  outline: none;
+  cursor: pointer;
+}
+
+.fix-slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #e8920a;
+  cursor: pointer;
+}
+
+.fix-slider input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #e8920a;
+  cursor: pointer;
+  border: none;
+}
+
+.fix-slider input[type="range"]::-moz-range-track {
+  background: #f7d4a8;
+  height: 4px;
+  border-radius: 2px;
 }
 
 .fix-canvas-wrap {
@@ -354,11 +418,6 @@ h3 {
   top: 0;
   left: 0;
   border-radius: 10px;
-}
-
-.result-card-actions {
-  display: flex;
-  gap: 8px;
 }
 
 /* ── Error ── */

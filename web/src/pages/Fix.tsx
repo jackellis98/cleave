@@ -411,6 +411,9 @@ export default function Fix() {
         >
           Cancel
         </button>
+        <button className="btn-secondary" onClick={() => navigate("/")}>
+          Start over
+        </button>
       </div>
     </div>
   );

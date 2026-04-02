@@ -72,6 +72,9 @@ export default function Frames() {
         >
           Download all frames
         </a>
+        <button className="btn-secondary" onClick={() => navigate("/")}>
+          Start over
+        </button>
       </div>
     </div>
   );
