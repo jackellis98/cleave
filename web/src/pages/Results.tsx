@@ -1,6 +1,6 @@
 import React from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { downloadUrl, SegmentItem } from "../api/client";
+import { downloadUrl, downloadAllItemsUrl, SegmentItem } from "../api/client";
 
 export default function Results() {
   const navigate = useNavigate();
@@ -38,6 +38,9 @@ export default function Results() {
         <button className="btn-primary" onClick={() => navigate("/")}>
           Start over
         </button>
+        <a className="btn-secondary" href={downloadAllItemsUrl(sessionId)} download>
+          Download all
+        </a>
       </div>
     </div>
   );

@@ -1,5 +1,7 @@
+import io
 import sys
 import uuid
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -8,7 +10,7 @@ import cv2
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from PIL import Image
 
 from src.pause_detector import (
@@ -134,7 +136,52 @@ def confirm_frames(session_id: str, body: ConfirmRequest):
     session["final_pauses"] = list(pauses)
     session["final_frames"] = list(frames)
 
-    return {"confirmed": len(pauses)}
+    # Save confirmed frames as JPEGs so they can be downloaded without segmentation
+    frames_dir = OUTPUT_DIR / session_id / "frames"
+    frames_dir.mkdir(parents=True, exist_ok=True)
+    frame_paths = []
+    stem = session["video_stem"]
+    for i, frame in enumerate(session["final_frames"]):
+        path = frames_dir / f"{stem}_frame_{i + 1:02d}.jpg"
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        Image.fromarray(rgb).save(path, quality=92)
+        frame_paths.append(str(path))
+    session["frame_paths"] = frame_paths
+
+    return {"confirmed": len(pauses), "frame_count": len(frame_paths)}
+
+
+@app.get("/sessions/{session_id}/frames/{frame_index}/download")
+def download_frame(session_id: str, frame_index: int):
+    """Download a single confirmed frame as JPEG."""
+    session = _get_session(session_id)
+    paths = session.get("frame_paths", [])
+    if frame_index >= len(paths):
+        raise HTTPException(status_code=404, detail="Frame not found.")
+    path = Path(paths[frame_index])
+    return FileResponse(path, media_type="image/jpeg", filename=path.name)
+
+
+@app.get("/sessions/{session_id}/frames/download-all")
+def download_all_frames(session_id: str):
+    """Download all confirmed frames as a zip archive."""
+    session = _get_session(session_id)
+    paths = session.get("frame_paths", [])
+    if not paths:
+        raise HTTPException(status_code=422, detail="No frames to download.")
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for p in paths:
+            zf.write(p, Path(p).name)
+    buf.seek(0)
+
+    stem = session["video_stem"]
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename={stem}_frames.zip"},
+    )
 
 
 @app.post("/sessions/{session_id}/segment")
@@ -158,6 +205,28 @@ def segment(session_id: str):
 
     session["output_paths"] = output_paths
     return {"items": [{"index": i, "path": p} for i, p in enumerate(output_paths)]}
+
+
+@app.get("/sessions/{session_id}/items/download-all")
+def download_all_items(session_id: str):
+    """Download all segmented PNGs as a zip archive."""
+    session = _get_session(session_id)
+    paths = session.get("output_paths", [])
+    if not paths:
+        raise HTTPException(status_code=422, detail="No segmented items to download.")
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for p in paths:
+            zf.write(p, Path(p).name)
+    buf.seek(0)
+
+    stem = session["video_stem"]
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename={stem}_cutouts.zip"},
+    )
 
 
 @app.get("/sessions/{session_id}/items/{item_index}/download")

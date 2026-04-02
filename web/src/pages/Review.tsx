@@ -2,7 +2,6 @@ import React, { useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   confirmFrames,
-  runSegmentation,
   captureFrame,
   thumbnailUrl,
   videoUrl,
@@ -57,18 +56,17 @@ export default function Review() {
     }
   };
 
-  const handleSegment = async () => {
+  const handleConfirm = async () => {
     setLoading(true);
     setError(null);
     try {
-      await confirmFrames(
+      const { data } = await confirmFrames(
         sessionId,
         Array.from(selected),
         Array.from(candidates),
         Array.from(manualKept)
       );
-      const items = await runSegmentation(sessionId);
-      navigate("/results", { state: { sessionId, items } });
+      navigate("/frames", { state: { sessionId, frameCount: data.frame_count } });
     } catch (err: any) {
       const detail = err.response?.data?.detail;
       setError(typeof detail === "string" ? detail : "Something went wrong.");
@@ -165,7 +163,7 @@ export default function Review() {
       <div className="actions review-actions">
         <button
           className="btn-primary"
-          onClick={handleSegment}
+          onClick={handleConfirm}
           disabled={loading}
         >
           {loading ? "Processing…" : "Looks good — segment"}

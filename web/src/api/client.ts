@@ -42,8 +42,8 @@ export const confirmFrames = async (
   selectedIndices: number[],
   candidateIndices: number[],
   manualIndices: number[]
-): Promise<void> => {
-  await api.post(`/sessions/${sessionId}/confirm`, {
+): Promise<{ data: { confirmed: number; frame_count: number } }> => {
+  return api.post(`/sessions/${sessionId}/confirm`, {
     selected_indices: selectedIndices,
     candidate_indices: candidateIndices,
     manual_indices: manualIndices,
@@ -74,6 +74,12 @@ export const runSegmentation = async (sessionId: string): Promise<SegmentItem[]>
   return data.items;
 };
 
+export const frameDownloadUrl = (sessionId: string, frameIndex: number): string =>
+  `http://localhost:8000/sessions/${sessionId}/frames/${frameIndex}/download`;
+
+export const allFramesDownloadUrl = (sessionId: string): string =>
+  `http://localhost:8000/sessions/${sessionId}/frames/download-all`;
+
 export const thumbnailUrl = (filename: string): string =>
   `http://localhost:8000/thumbnails/${filename}`;
 
@@ -82,3 +88,6 @@ export const isPortrait = (frames: DetectedFrame[]): boolean =>
 
 export const downloadUrl = (sessionId: string, itemIndex: number): string =>
   `http://localhost:8000/sessions/${sessionId}/items/${itemIndex}/download`;
+
+export const downloadAllItemsUrl = (sessionId: string): string =>
+  `http://localhost:8000/sessions/${sessionId}/items/download-all`;
