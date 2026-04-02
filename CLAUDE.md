@@ -2,77 +2,75 @@
 
 Takes a video of objects being laid out one at a time and outputs individual transparent-background PNGs of each object. General-purpose — not specific to any object type.
 
+## Architecture
+
+Monorepo with three active components:
+
+- `backend/` — FastAPI app wrapping `src/`; run with `uvicorn main:app --reload` inside the backend venv
+- `web/` — React + TypeScript frontend; run with `npm start`
+- `src/` — shared Python module: `pause_detector.py`, `segmentor.py`, `pipeline.py`
+
+Legacy components (still functional):
+- `app.py` — Streamlit UI
+- `main.py` — CLI entry point
+
 ## Setup
 
+**Backend (primary):**
 ```bash
+cd backend
 source venv/bin/activate
-python main.py --video data/raw/<file>.MOV --count <N>
+uvicorn main:app --reload
 ```
 
-- `venv/` uses Python 3.14 installed via Homebrew (`/opt/homebrew/bin/python3`)
-- Always activate the venv before running — `pip` and `python3` won't resolve otherwise
-- Dependencies: `opencv-python`, `numpy`, `rembg[cpu]`, `Pillow`
+- venv uses Python 3.14 via Homebrew (`/opt/homebrew/bin/python3`)
+- Always activate the venv — `pip` and `python3` won't resolve otherwise
+- Key dependencies: `fastapi`, `uvicorn`, `opencv-python`, `numpy`, `rembg[cpu]`, `Pillow`
 
-## Usage
-
-**Streamlit app (preferred):**
+**Frontend:**
 ```bash
+cd web
+npm start
+```
+
+**Legacy Streamlit:**
+```bash
+source venv/bin/activate
 streamlit run app.py
 ```
 
-**CLI:**
-```bash
-python main.py --video data/raw/my_video.MOV --count 6
-python main.py --video data/raw/my_video.MOV --count 6 --interactive   # Tier 2+3 correction flow
-python main.py --video data/raw/my_video.MOV --count 6 --debug         # inspect candidate frames
-python main.py --video data/raw/my_video.MOV --count 6 --min-pause 1.5
-python main.py --video data/raw/my_video.MOV --threshold 8.0           # manual motion threshold
-```
+## Web app flow
 
-Output is saved to `data/output/<video_stem>/` and cleared on each run.
+Upload → Review → Frames → Results → Fix (optional)
+
+- **Review:** click frames to toggle selection; amber border = selected. "Missing items" shows inline video scrubber.
+- **Frames:** download JPEGs or proceed to background removal.
+- **Results:** transparent PNGs on checkerboard. Fix / Re-run / Download per item.
+- **Fix:** Restore/Erase brush or freehand Trace mode. Undo (20 steps), zoom slider, edge smoothing.
 
 ## Pipeline
 
 ```
-src/pause_detector.py  →  src/segmentor.py  →  data/output/<stem>/
+src/pause_detector.py  →  src/segmentor.py  →  session output
 ```
 
-1. **pause_detector.py** — analyzes per-frame motion scores, finds low-motion segments (pauses), picks a representative frame at 75% through each pause. If `--count` is given, selects the N pauses with highest pixel std deviation (most visual content).
-2. **segmentor.py** — runs `rembg` on the full pause frame to remove background, returns transparent RGBA PNG.
-3. **pipeline.py** — orchestrates the above. `--debug` mode saves all candidate frames as JPEGs to `data/output/<stem>/debug/` without running rembg.
+1. **pause_detector.py** — per-frame motion scores, finds low-motion segments, picks representative frame at 75% through each pause. Selects top N by pixel std deviation when `--count` is given.
+2. **segmentor.py** — runs `rembg` (U2Net) on the frame, returns transparent RGBA PNG.
+3. **pipeline.py** — orchestrates the above for the CLI path.
 
 ## Recording protocol
 
 - Film one object at a time on a **clean, consistent background** (bed, floor, wall)
 - Place object down, **pause clearly for 1+ seconds**, then remove it before the next
 - Camera should be still during the pause
-- First object in frame is sometimes partially captured if the camera is still panning — known issue, deferred to a future manual correction feature
 
 ## Known issues
 
 - First object occasionally missed or partially captured (camera still panning when pause is detected)
-- `--count` flag is required for reliable results when video has false pauses; auto-selection by pixel std is imperfect on dark backgrounds
+- `--count` is required for reliable results when video has false pauses; auto-selection by pixel std is imperfect on dark backgrounds
 - Background removal uses `rembg` (U2Net) — works well on high-contrast backgrounds; upgrade path is SAM2 for more complex scenes
-
-## Correction flow
-
-The Streamlit app (`app.py`) is the primary interface and walks through all tiers. The CLI `--interactive` flag covers the same flow in the terminal.
-
-**Tier 1 — Auto**
-Detect pauses → select best frames → run rembg. No user input.
-
-**Tier 2 — Candidate review** (built)
-Review auto-detected frames, untick wrong ones, tick missed candidates.
-
-**Tier 3 — Manual frame selection** (built)
-Scrub the video with a time slider, preview a frame, and add it to the queue.
-
-**Tier 4 — Planned**
-Full video scrubbing UI in the React web app.
 
 ## Planned next steps
 
-- **Framework:** React (web) + React Native (iOS) + FastAPI (Python backend)
-- FastAPI wraps `src/` as API endpoints
-- React frontend replaces the Streamlit app with full canvas control (tint/untint brush, click-to-select frames, proper video scrubbing)
-- React Native for iOS, sharing API and business logic with the web app
+- React Native iOS app sharing the same FastAPI backend
+- SAM2 as an alternative segmentation backend for complex scenes

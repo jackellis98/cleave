@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.8.0] - 2026-04-01
+
+### Added
+- **React web app** (`web/`) — replaces the Streamlit app as the primary interface. Four-page flow: Upload → Review → Frames → Results, plus a Fix page for mask editing.
+- **FastAPI backend** (`backend/main.py`) — session-based API wrapping the existing `src/` Python module. All state is held in memory per session; no database required.
+- **Upload page** — drag-and-drop video upload with object count field. Animated cleaver shown during detection.
+- **Review page** — auto-selected frames and other candidates displayed as a click-to-toggle grid (amber border on selection). Orientation-aware layout: portrait videos use a narrow grid, landscape a wide one. "Missing items" reveals an inline video scrubber for manually capturing additional frames.
+- **Frames page** — previews all confirmed frames at their natural aspect ratio (no letterboxing). Per-frame download and "Download all frames" zip. "Remove backgrounds" transitions to Results.
+- **Results page** — transparent PNGs shown on a checkerboard background. Per-item Download, Fix, and Re-run buttons, plus "Download all" zip.
+- **Fix page** — HTML5 canvas mask editor with:
+  - Restore / Erase brush modes (interpolated strokes, no gaps)
+  - Trace mode: freehand outline → flood fill from corners to derive a new mask
+  - Undo up to 20 steps
+  - Brush size, edge smoothing (0–20px Gaussian blur, applied server-side), and zoom (20–100%) sliders
+- **Per-item re-run** — re-runs `rembg` on a single frame from the Results page without reprocessing the whole session.
+- **Start over** button on Review, Frames, Results, and Fix pages.
+- Visual design: forest green `#2d6a2d` primary, amber `#e8920a` for selections and accents, warm off-white `#faf9f6` background.
+
+### Changed
+- Project is now a monorepo: `backend/` (FastAPI), `web/` (React + TypeScript), `src/` (shared Python module), `app.py` (legacy Streamlit, still functional).
+
+### Backend endpoints (new)
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/sessions/upload` | Upload video, create session |
+| POST | `/sessions/{id}/detect` | Run pause detection |
+| POST | `/sessions/{id}/confirm` | Confirm frame selection |
+| POST | `/sessions/{id}/segment` | Remove backgrounds (all frames) |
+| POST | `/sessions/{id}/items/{i}/segment` | Re-run background removal on one frame |
+| POST | `/sessions/{id}/items/{i}/fix` | Apply edited mask to one frame |
+| GET | `/sessions/{id}/video` | Stream uploaded video |
+| POST | `/sessions/{id}/frame` | Capture frame at timestamp |
+| GET | `/sessions/{id}/frames/{i}/download` | Download confirmed JPEG frame |
+| GET | `/sessions/{id}/frames/download-all` | Download all confirmed frames as zip |
+| GET | `/sessions/{id}/items/{i}/download` | Download segmented PNG |
+| GET | `/sessions/{id}/items/{i}/frame` | Get original JPEG for a segmented item |
+| GET | `/sessions/{id}/items/download-all` | Download all segmented PNGs as zip |
+| GET | `/thumbnails/{filename}` | Serve thumbnail |
+
+---
+
 ## [0.7.0] - 2026-03-31
 
 ### Added
