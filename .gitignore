@@ -2,8 +2,9 @@
 venv/
 
 # Output and data files
-data/raw/
-data/output/
+data/
+backend/data/
+web/node_modules/
 static/
 
 # Python
