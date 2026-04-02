@@ -107,11 +107,13 @@ from pydantic import BaseModel
 class ConfirmRequest(BaseModel):
     selected_indices: list[int]
     candidate_indices: list[int] = []
+    manual_indices: list[int] = []
 
 @app.post("/sessions/{session_id}/confirm")
 def confirm_frames(session_id: str, body: ConfirmRequest):
     selected_indices = body.selected_indices
     candidate_indices = body.candidate_indices
+    manual_indices = body.manual_indices
     """Confirm which frames to segment after Tier 2 review."""
     session = _get_session(session_id)
 
@@ -120,11 +122,15 @@ def confirm_frames(session_id: str, body: ConfirmRequest):
     for i in candidate_indices:
         pauses.append(session["unsel_pauses"][i])
         frames.append(session["unsel_frames"][i])
+    for i in manual_indices:
+        frame = session["manual_frames"][i]
+        pauses.append(None)
+        frames.append(frame)
 
     if not pauses:
         raise HTTPException(status_code=422, detail="No frames selected.")
 
-    pauses, frames = zip(*sorted(zip(pauses, frames), key=lambda x: x[0].start_frame))
+    pauses, frames = zip(*sorted(zip(pauses, frames), key=lambda x: x[0].start_frame if x[0] else float("inf")))
     session["final_pauses"] = list(pauses)
     session["final_frames"] = list(frames)
 
@@ -164,6 +170,39 @@ def download_item(session_id: str, item_index: int):
 
     path = Path(session["output_paths"][item_index])
     return FileResponse(path, media_type="image/png", filename=path.name)
+
+
+@app.get("/sessions/{session_id}/video")
+def stream_video(session_id: str):
+    """Serve the uploaded video so the browser <video> element can load it."""
+    session = _get_session(session_id)
+    path = Path(session["video_path"])
+    suffix = path.suffix.lower()
+    media_types = {".mov": "video/quicktime", ".mp4": "video/mp4", ".avi": "video/x-msvideo"}
+    media_type = media_types.get(suffix, "video/mp4")
+    return FileResponse(path, media_type=media_type)
+
+
+@app.post("/sessions/{session_id}/frame")
+def capture_frame(session_id: str, timestamp: float):
+    """Extract a frame at the given timestamp (seconds) and return a thumbnail."""
+    session = _get_session(session_id)
+    cap = cv2.VideoCapture(session["video_path"])
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30
+    cap.set(cv2.CAP_PROP_POS_FRAMES, int(timestamp * fps))
+    ok, frame = cap.read()
+    cap.release()
+    if not ok:
+        raise HTTPException(status_code=422, detail="Could not extract frame at that timestamp.")
+
+    index = len(session.get("manual_frames", []))
+    thumb = _save_thumbnail(session_id, "manual", index, frame)
+
+    if "manual_frames" not in session:
+        session["manual_frames"] = []
+    session["manual_frames"].append(frame)
+
+    return {"index": index, "timestamp": timestamp, **thumb}
 
 
 @app.get("/thumbnails/{filename}")

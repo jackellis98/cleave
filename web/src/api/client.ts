@@ -40,13 +40,34 @@ export const detectPauses = async (
 export const confirmFrames = async (
   sessionId: string,
   selectedIndices: number[],
-  candidateIndices: number[]
+  candidateIndices: number[],
+  manualIndices: number[]
 ): Promise<void> => {
   await api.post(`/sessions/${sessionId}/confirm`, {
     selected_indices: selectedIndices,
     candidate_indices: candidateIndices,
+    manual_indices: manualIndices,
   });
 };
+
+export interface CapturedFrame {
+  index: number;
+  timestamp: number;
+  filename: string;
+  width: number;
+  height: number;
+}
+
+export const captureFrame = async (
+  sessionId: string,
+  timestamp: number
+): Promise<CapturedFrame> => {
+  const { data } = await api.post(`/sessions/${sessionId}/frame?timestamp=${timestamp}`);
+  return data;
+};
+
+export const videoUrl = (sessionId: string): string =>
+  `http://localhost:8000/sessions/${sessionId}/video`;
 
 export const runSegmentation = async (sessionId: string): Promise<SegmentItem[]> => {
   const { data } = await api.post(`/sessions/${sessionId}/segment`);
