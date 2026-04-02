@@ -1,0 +1,195 @@
+import sys
+import uuid
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+import cv2
+import numpy as np
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from PIL import Image
+
+from src.pause_detector import (
+    compute_motion_scores,
+    extract_frames_at,
+    find_pause_segments,
+    select_top_n,
+)
+from src.segmentor import remove_background, save_transparent
+
+app = FastAPI(title="Cleave API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+UPLOAD_DIR = Path("data/uploads")
+OUTPUT_DIR = Path("data/output")
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+# In-memory session store — maps session_id to state dict
+sessions: dict = {}
+
+
+@app.post("/sessions/upload")
+async def upload_video(file: UploadFile = File(...)):
+    """Upload a video and create a session. Returns session_id."""
+    session_id = str(uuid.uuid4())
+    video_path = UPLOAD_DIR / f"{session_id}_{file.filename}"
+    video_path.write_bytes(await file.read())
+
+    sessions[session_id] = {
+        "video_path": str(video_path),
+        "video_stem": Path(file.filename).stem,
+        "motion_scores": None,
+        "fps": None,
+        "sel_pauses": [],
+        "sel_frames": [],
+        "unsel_pauses": [],
+        "unsel_frames": [],
+        "final_pauses": [],
+        "final_frames": [],
+        "output_paths": [],
+    }
+
+    return {"session_id": session_id}
+
+
+@app.post("/sessions/{session_id}/detect")
+def detect_pauses(session_id: str, count: int = 1):
+    """Run pause detection on the uploaded video. Returns detected frame indices and thumbnails."""
+    session = _get_session(session_id)
+
+    motion_scores, _, fps = compute_motion_scores(session["video_path"])
+    threshold = float(np.percentile(np.array(motion_scores), 30))
+    min_pause_frames = max(1, int(0.5 * fps))
+    all_pauses = find_pause_segments(motion_scores, threshold, min_pause_frames)
+    all_frames = extract_frames_at(session["video_path"], [p.representative_frame for p in all_pauses])
+
+    if not all_pauses:
+        raise HTTPException(status_code=422, detail="No pauses detected in video.")
+
+    if len(all_pauses) > count:
+        sel_p, sel_f, unsel_p, unsel_f = select_top_n(all_pauses, all_frames, count)
+    else:
+        sel_p, sel_f = all_pauses, all_frames
+        unsel_p, unsel_f = [], []
+
+    session.update(
+        motion_scores=motion_scores,
+        fps=fps,
+        sel_pauses=list(sel_p),
+        sel_frames=list(sel_f),
+        unsel_pauses=list(unsel_p),
+        unsel_frames=list(unsel_f),
+    )
+
+    return {
+        "selected": [
+            {"index": i, "frame_number": p.representative_frame, **_save_thumbnail(session_id, "sel", i, f)}
+            for i, (p, f) in enumerate(zip(sel_p, sel_f))
+        ],
+        "candidates": [
+            {"index": i, "frame_number": p.representative_frame, **_save_thumbnail(session_id, "unsel", i, f)}
+            for i, (p, f) in enumerate(zip(unsel_p, unsel_f))
+        ],
+    }
+
+
+from pydantic import BaseModel
+
+class ConfirmRequest(BaseModel):
+    selected_indices: list[int]
+    candidate_indices: list[int] = []
+
+@app.post("/sessions/{session_id}/confirm")
+def confirm_frames(session_id: str, body: ConfirmRequest):
+    selected_indices = body.selected_indices
+    candidate_indices = body.candidate_indices
+    """Confirm which frames to segment after Tier 2 review."""
+    session = _get_session(session_id)
+
+    pauses = [session["sel_pauses"][i] for i in selected_indices]
+    frames = [session["sel_frames"][i] for i in selected_indices]
+    for i in candidate_indices:
+        pauses.append(session["unsel_pauses"][i])
+        frames.append(session["unsel_frames"][i])
+
+    if not pauses:
+        raise HTTPException(status_code=422, detail="No frames selected.")
+
+    pauses, frames = zip(*sorted(zip(pauses, frames), key=lambda x: x[0].start_frame))
+    session["final_pauses"] = list(pauses)
+    session["final_frames"] = list(frames)
+
+    return {"confirmed": len(pauses)}
+
+
+@app.post("/sessions/{session_id}/segment")
+def segment(session_id: str):
+    """Run background removal on all confirmed frames. Returns output file paths."""
+    session = _get_session(session_id)
+
+    if not session["final_frames"]:
+        raise HTTPException(status_code=422, detail="No frames confirmed. Call /confirm first.")
+
+    stem = session["video_stem"]
+    out_dir = OUTPUT_DIR / session_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    output_paths = []
+    for i, frame in enumerate(session["final_frames"]):
+        result = remove_background(frame)
+        out_path = str(out_dir / f"{stem}_item_{i + 1:02d}.png")
+        save_transparent(result, out_path)
+        output_paths.append(out_path)
+
+    session["output_paths"] = output_paths
+    return {"items": [{"index": i, "path": p} for i, p in enumerate(output_paths)]}
+
+
+@app.get("/sessions/{session_id}/items/{item_index}/download")
+def download_item(session_id: str, item_index: int):
+    """Download a segmented PNG by index."""
+    session = _get_session(session_id)
+
+    if item_index >= len(session["output_paths"]):
+        raise HTTPException(status_code=404, detail="Item not found.")
+
+    path = Path(session["output_paths"][item_index])
+    return FileResponse(path, media_type="image/png", filename=path.name)
+
+
+@app.get("/thumbnails/{filename}")
+def get_thumbnail(filename: str):
+    """Serve a thumbnail image."""
+    path = UPLOAD_DIR / "thumbnails" / filename
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Thumbnail not found.")
+    return FileResponse(path, media_type="image/jpeg")
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+def _get_session(session_id: str) -> dict:
+    if session_id not in sessions:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    return sessions[session_id]
+
+
+def _save_thumbnail(session_id: str, group: str, index: int, frame_bgr) -> dict:
+    """Save a frame as a JPEG thumbnail and return filename + dimensions."""
+    thumb_dir = UPLOAD_DIR / "thumbnails"
+    thumb_dir.mkdir(exist_ok=True)
+    filename = f"{session_id}_{group}_{index}.jpg"
+    path = thumb_dir / filename
+    rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+    h, w = frame_bgr.shape[:2]
+    Image.fromarray(rgb).save(path, quality=80)
+    return {"filename": filename, "width": w, "height": h}
