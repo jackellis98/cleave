@@ -91,3 +91,21 @@ export const downloadUrl = (sessionId: string, itemIndex: number): string =>
 
 export const downloadAllItemsUrl = (sessionId: string): string =>
   `http://localhost:8000/sessions/${sessionId}/items/download-all`;
+
+export const resegmentItem = async (sessionId: string, itemIndex: number): Promise<void> => {
+  await api.post(`/sessions/${sessionId}/items/${itemIndex}/segment`);
+};
+
+export const itemFrameUrl = (sessionId: string, itemIndex: number): string =>
+  `http://localhost:8000/sessions/${sessionId}/items/${itemIndex}/frame`;
+
+export const fixItem = async (
+  sessionId: string,
+  itemIndex: number,
+  maskBlob: Blob,
+  smoothPx: number
+): Promise<void> => {
+  const form = new FormData();
+  form.append("mask", maskBlob, "mask.png");
+  await api.post(`/sessions/${sessionId}/items/${itemIndex}/fix?smooth_px=${smoothPx}`, form);
+};

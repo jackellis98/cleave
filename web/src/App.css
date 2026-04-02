@@ -309,6 +309,58 @@ h3 {
   margin-top: 48px;
 }
 
+/* ── Fix page ── */
+
+.fix-toolbar {
+  margin-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+}
+
+.fix-modes {
+  display: flex;
+  gap: 8px;
+}
+
+.fix-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+  color: #444;
+}
+
+.fix-slider input[type="range"] {
+  width: 140px;
+}
+
+.fix-canvas-wrap {
+  position: relative;
+  margin-top: 20px;
+  display: inline-block;
+  max-width: 100%;
+}
+
+.fix-canvas {
+  display: block;
+  max-width: 100%;
+  border-radius: 10px;
+}
+
+.fix-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 10px;
+}
+
+.result-card-actions {
+  display: flex;
+  gap: 8px;
+}
+
 /* ── Error ── */
 
 .error {

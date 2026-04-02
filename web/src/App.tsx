@@ -4,6 +4,7 @@ import Upload from "./pages/Upload";
 import Review from "./pages/Review";
 import Frames from "./pages/Frames";
 import Results from "./pages/Results";
+import Fix from "./pages/Fix";
 import "./App.css";
 
 export default function App() {
@@ -14,6 +15,7 @@ export default function App() {
         <Route path="/review" element={<Review />} />
         <Route path="/frames" element={<Frames />} />
         <Route path="/results" element={<Results />} />
+        <Route path="/fix" element={<Fix />} />
       </Routes>
     </BrowserRouter>
   );

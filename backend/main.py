@@ -207,6 +207,60 @@ def segment(session_id: str):
     return {"items": [{"index": i, "path": p} for i, p in enumerate(output_paths)]}
 
 
+@app.post("/sessions/{session_id}/items/{item_index}/segment")
+def segment_item(session_id: str, item_index: int):
+    """Re-run background removal on a single confirmed frame."""
+    session = _get_session(session_id)
+    if item_index >= len(session.get("final_frames", [])):
+        raise HTTPException(status_code=404, detail="Item not found.")
+
+    frame = session["final_frames"][item_index]
+    stem = session["video_stem"]
+    out_dir = OUTPUT_DIR / session_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result = remove_background(frame)
+    out_path = str(out_dir / f"{stem}_item_{item_index + 1:02d}.png")
+    save_transparent(result, out_path)
+
+    if item_index < len(session.get("output_paths", [])):
+        session["output_paths"][item_index] = out_path
+    return {"index": item_index, "path": out_path}
+
+
+@app.get("/sessions/{session_id}/items/{item_index}/frame")
+def get_item_frame(session_id: str, item_index: int):
+    """Return the original JPEG frame for a segmented item."""
+    session = _get_session(session_id)
+    paths = session.get("frame_paths", [])
+    if item_index >= len(paths):
+        raise HTTPException(status_code=404, detail="Frame not found.")
+    path = Path(paths[item_index])
+    return FileResponse(path, media_type="image/jpeg")
+
+
+@app.post("/sessions/{session_id}/items/{item_index}/fix")
+async def fix_item(session_id: str, item_index: int, smooth_px: int = 0, mask: UploadFile = File(...)):
+    """Apply an edited mask to an item. Accepts a greyscale PNG mask."""
+    session = _get_session(session_id)
+    if item_index >= len(session.get("output_paths", [])):
+        raise HTTPException(status_code=404, detail="Item not found.")
+
+    mask_img = Image.open(io.BytesIO(await mask.read())).convert("L")
+    mask_arr = np.array(mask_img)
+
+    if smooth_px > 0:
+        mask_arr = cv2.GaussianBlur(mask_arr, (0, 0), smooth_px)
+
+    frame = session["final_frames"][item_index]
+    orig_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    orig_rgb = cv2.resize(orig_rgb, (mask_arr.shape[1], mask_arr.shape[0]))
+
+    rgba = np.dstack([orig_rgb, mask_arr]).astype(np.uint8)
+    Image.fromarray(rgba).save(session["output_paths"][item_index])
+
+    return {"ok": True}
+
+
 @app.get("/sessions/{session_id}/items/download-all")
 def download_all_items(session_id: str):
     """Download all segmented PNGs as a zip archive."""
